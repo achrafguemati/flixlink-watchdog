@@ -1,0 +1,50 @@
+name: Health watchdog
+
+on:
+  # Public repository: scheduled runs are reliable here, unlike the private
+  # FlixLink repository. This workflow is read-only and never checks accounts.
+  schedule:
+    - cron: "5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flixlink-health-watchdog
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify the automatic health heartbeat
+        shell: bash
+        env:
+          HEALTH_URL: ${{ secrets.FLIXLINK_HEALTH_URL }}
+          HEALTH_TOKEN: ${{ secrets.FLIXLINK_HEALTH_TOKEN }}
+        run: |
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+
+          # Suppress curl's error text: it can include the host name. Only the
+          # HTTP status is reported, never the endpoint or the response body.
+          status=$(curl --silent --max-time 30 \
+            -o "$body" -w "%{http_code}" \
+            -H "Authorization: Bearer ${HEALTH_TOKEN}" \
+            "${HEALTH_URL}") || true
+
+          if [ "$status" != "200" ]; then
+            echo "Health heartbeat request failed (HTTP ${status:-unknown})."
+            exit 1
+          fi
+
+          # Keep the response body and its values out of the public log. The
+          # check still requires both a healthy status and a fresh heartbeat.
+          if ! jq -e '.status.ok == true and .fresh == true' "$body" > /dev/null 2>&1; then
+            echo "Health heartbeat is stale or unhealthy."
+            exit 1
+          fi
+
+          echo "Health heartbeat is fresh."
