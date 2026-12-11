@@ -21,6 +21,16 @@ Set both in this repository under **Settings → Secrets and variables → Actio
 Neither value is stored in this repository. Do not paste either into a file,
 issue, pull request, or workflow log.
 
+## Rotating the token
+
+1. Generate a new random bearer token. Do not write it to a tracked file.
+2. Update the token in the private deployment's secret store.
+3. Redeploy the private deployment so the new secret takes effect.
+4. Update `FLIXLINK_HEALTH_TOKEN` in this repository and in the private
+   repository's Actions secrets.
+5. Re-arm the private health alarm with the authenticated health check.
+6. Dispatch this workflow manually and confirm the run is green.
+
 ## Manual verification
 
 ```bash

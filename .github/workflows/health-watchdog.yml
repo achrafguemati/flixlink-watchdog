@@ -25,6 +25,11 @@ jobs:
           HEALTH_URL: ${{ secrets.FLIXLINK_HEALTH_URL }}
           HEALTH_TOKEN: ${{ secrets.FLIXLINK_HEALTH_TOKEN }}
         run: |
+          if [ -z "${HEALTH_URL}" ] || [ -z "${HEALTH_TOKEN}" ]; then
+            echo "Required health secret is not set."
+            exit 1
+          fi
+
           body=$(mktemp)
           trap 'rm -f "$body"' EXIT
 
@@ -40,10 +45,23 @@ jobs:
             exit 1
           fi
 
-          # Keep the response body and its values out of the public log. The
-          # check still requires both a healthy status and a fresh heartbeat.
-          if ! jq -e '.status.ok == true and .fresh == true' "$body" > /dev/null 2>&1; then
-            echo "Health heartbeat is stale or unhealthy."
+          # Validate the full response contract without printing any values.
+          # This rejects malformed 200 responses that still contain a healthy
+          # boolean pair but omit counts, the heartbeat time, or the age.
+          if ! jq -e '
+            (.counts | type == "object") and
+            (.counts.checked | type == "number") and
+            (.counts.ok | type == "number") and
+            (.counts.warning | type == "number") and
+            (.counts.dead | type == "number") and
+            (.counts.transient | type == "number") and
+            (.status.at | type == "string") and
+            ((.status.at | length) > 0) and
+            (.age_seconds | type == "number") and
+            (.status.ok == true) and
+            (.fresh == true)
+          ' "$body" > /dev/null 2>&1; then
+            echo "Health heartbeat is malformed, stale, or unhealthy."
             exit 1
           fi
 
